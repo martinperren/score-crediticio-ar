@@ -1,0 +1,216 @@
+<!doctype html>
+<html lang="es-AR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Score Crediticio Argentina</title>
+<style>
+  :root{
+    --bg:#f5f7fb; --card:#fff; --text:#16202e; --muted:#5b6b80; --line:#e2e8f0;
+    --brand:#2563eb; --ok:#16a34a; --warn:#d97706; --bad:#dc2626;
+  }
+  @media (prefers-color-scheme: dark){
+    :root{ --bg:#0e141c; --card:#161e29; --text:#e8eef6; --muted:#93a3b8; --line:#26313f; --brand:#5b8def; }
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font:16px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+  main{max-width:760px;margin:0 auto;padding:32px 16px 64px}
+  h1{font-size:1.7rem;margin:0 0 4px}
+  .sub{color:var(--muted);margin:0 0 24px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:20px;margin-bottom:16px}
+  form{display:flex;gap:10px;flex-wrap:wrap}
+  input{flex:1 1 220px;padding:12px 14px;font-size:1.05rem;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--text)}
+  button{padding:12px 22px;font-size:1rem;font-weight:600;border:0;border-radius:10px;background:var(--brand);color:#fff;cursor:pointer}
+  button:disabled{opacity:.6;cursor:wait}
+  .hint{font-size:.85rem;color:var(--muted);margin-top:8px}
+  .err{color:var(--bad)}
+  .gauge-wrap{display:flex;gap:24px;align-items:center;flex-wrap:wrap}
+  .score{font-size:3.4rem;font-weight:800;line-height:1}
+  .label{font-weight:700;font-size:1.1rem}
+  .bar{height:12px;border-radius:99px;background:linear-gradient(90deg,var(--bad),var(--warn),var(--ok));position:relative;margin:14px 0 4px}
+  .bar i{position:absolute;top:-5px;width:6px;height:22px;background:var(--text);border-radius:3px;transform:translateX(-50%)}
+  .scale{display:flex;justify-content:space-between;font-size:.75rem;color:var(--muted)}
+  table{width:100%;border-collapse:collapse;font-size:.92rem}
+  th,td{text-align:left;padding:8px 6px;border-bottom:1px solid var(--line)}
+  th{color:var(--muted);font-weight:600}
+  .pill{display:inline-block;padding:2px 9px;border-radius:99px;font-size:.8rem;font-weight:700;color:#fff}
+  .s1{background:var(--ok)}.s2{background:#65a30d}.s3{background:var(--warn)}.s4{background:#ea580c}.s5,.s6{background:var(--bad)}
+  ul.factors{margin:8px 0 0;padding-left:20px}
+  .small{font-size:.82rem;color:var(--muted)}
+  .hidden{display:none}
+  h2{font-size:1.05rem;margin:0 0 10px}
+</style>
+</head>
+<body>
+<main>
+  <h1>Score crediticio Argentina</h1>
+  <p class="sub">Consultá tu situación en la Central de Deudores del BCRA con CUIT, CUIL o DNI.</p>
+
+  <div class="card">
+    <form id="f">
+      <input id="id" inputmode="numeric" autocomplete="off" placeholder="CUIT / CUIL (11 dígitos) o DNI (7-8 dígitos)" maxlength="13" required>
+      <button id="go" type="submit">Calcular</button>
+    </form>
+    <div class="hint" id="msg"></div>
+  </div>
+
+  <div id="res" class="hidden">
+    <div class="card">
+      <div id="nombre" class="small"></div>
+      <div class="gauge-wrap">
+        <div><div class="score" id="score">–</div><div class="small">de 1000</div></div>
+        <div style="flex:1;min-width:220px">
+          <div class="label" id="cat"></div>
+          <div class="bar"><i id="mark"></i></div>
+          <div class="scale"><span>0</span><span>500</span><span>1000</span></div>
+        </div>
+      </div>
+      <ul class="factors" id="factors"></ul>
+    </div>
+
+    <div class="card">
+      <h2>Deudas actuales por entidad</h2>
+      <div style="overflow-x:auto"><table><thead><tr><th>Entidad</th><th>Situación</th><th>Monto (miles $)</th><th>Atraso (días)</th></tr></thead><tbody id="deudas"></tbody></table></div>
+    </div>
+
+    <div class="card">
+      <h2>Cheques rechazados</h2>
+      <div id="cheques" class="small"></div>
+    </div>
+  </div>
+
+  <p class="small">
+    Los datos provienen de la API pública de la Central de Deudores del BCRA. El puntaje es una
+    <b>estimación propia</b> basada en situación, historial de 24 meses, cheques rechazados y marcas judiciales;
+    <b>no es el score de Veraz/Equifax, Nosis ni de ningún banco</b> y no debe usarse para decidir créditos.
+    Si no figurás en la Central, es porque no tenés deudas informadas (no significa mal historial).
+    Con un DNI se buscan los CUIL posibles; por eso se recomienda usar CUIT/CUIL.
+  </p>
+</main>
+
+<script>
+const API = "https://api.bcra.gob.ar/centraldedeudores/v1.0/Deudas";
+const $ = id => document.getElementById(id);
+
+/* ---------- Validación / CUIL ---------- */
+function dvCuit(base10){
+  const w=[5,4,3,2,7,6,5,4,3,2];
+  const s=[...base10].reduce((a,d,i)=>a+Number(d)*w[i],0);
+  const r=11-(s%11);
+  return r===11?0:r; // 10 => inválido con ese prefijo
+}
+function validCuit(c){ return /^\d{11}$/.test(c) && dvCuit(c.slice(0,10))===Number(c[10]); }
+function cuilCandidates(dni){
+  const d=dni.padStart(8,"0"), out=[];
+  for(const [pre,sexo] of [["20","M"],["27","F"]]){
+    let dv=dvCuit(pre+d), p=pre;
+    if(dv===10){ p="23"; dv=sexo==="M"?9:4; }
+    out.push(p+d+dv);
+  }
+  return out;
+}
+
+/* ---------- API ---------- */
+async function get(path){
+  const r=await fetch(API+path);
+  if(r.status===404) return null;
+  if(!r.ok) throw new Error("El BCRA respondió "+r.status);
+  return (await r.json()).results;
+}
+
+/* ---------- Score ---------- */
+const PEN={1:0,2:150,3:300,4:450,5:550,6:600};
+function calcular(actual,hist,cheques){
+  const factores=[]; let score=900;
+  const ents=(actual?.periodos?.[0]?.entidades)||[];
+  const peor=ents.reduce((m,e)=>Math.max(m,e.situacion),1);
+  if(ents.length){
+    score-=PEN[peor]*0.55;
+    factores.push(peor===1?["ok","Situación actual normal en todas las entidades"]:["bad","Peor situación actual: "+peor+" ("+nombreSit(peor)+")"]);
+  }
+  // historial: ponderar meses recientes más
+  const per=(hist?.periodos||[]).slice(0,24);
+  if(per.length){
+    let num=0,den=0,malos=0;
+    per.forEach((p,i)=>{
+      const w=1-i/(per.length+4);
+      const w_sit=p.entidades.reduce((m,e)=>Math.max(m,e.situacion),1);
+      num+=PEN[w_sit]*w; den+=w; if(w_sit>=3) malos++;
+    });
+    const pen=(num/den)*0.45; score-=pen;
+    factores.push(malos?["bad",malos+" de "+per.length+" meses con situación 3 o peor"]:["ok","Sin atrasos graves en los últimos "+per.length+" meses"]);
+  }
+  const flags=ents.filter(e=>e.refinanciaciones||e.recategorizacionOblig||e.situacionJuridica||e.irrecDisposicionTecnica||e.procesoJud).length;
+  if(flags){ score-=Math.min(160,flags*80); factores.push(["bad",flags+" entidad(es) con refinanciación, proceso judicial o recategorización"]); }
+  const atraso=ents.reduce((m,e)=>Math.max(m,e.diasAtrasoPago||0),0);
+  if(atraso>0){ score-=Math.min(80,atraso/3); factores.push(["warn","Atraso de pago de hasta "+atraso+" días"]); }
+  if(ents.length>5){ score-=20; factores.push(["warn","Deuda en "+ents.length+" entidades distintas"]); }
+  const ch=cheques?.causales?.flatMap(c=>c.entidades.flatMap(e=>e.detalle))||[];
+  if(ch.length){
+    const impagos=ch.filter(d=>!d.fechaPago).length;
+    score-=Math.min(200,ch.length*30+impagos*30);
+    factores.push(["bad",ch.length+" cheque(s) rechazado(s)"+(impagos?" ("+impagos+" sin pagar)":"")]);
+  }
+  score=Math.max(0,Math.min(1000,Math.round(score)));
+  const cat=score>=800?["Excelente","ok"]:score>=650?["Bueno","ok"]:score>=450?["Regular","warn"]:["Riesgoso","bad"];
+  return {score,cat,factores,ents,ch};
+}
+function nombreSit(n){return {1:"Normal",2:"Seguimiento especial",3:"Con problemas",4:"Alto riesgo de insolvencia",5:"Irrecuperable",6:"Irrecuperable por disposición técnica"}[n]||"-";}
+
+/* ---------- UI ---------- */
+function td(tr,txt){const c=document.createElement("td");c.textContent=txt;tr.appendChild(c);return c;}
+function render(cuit,actual,hist,cheques){
+  const r=calcular(actual,hist,cheques);
+  $("res").classList.remove("hidden");
+  $("nombre").textContent=(actual?.denominacion||"")+" · "+cuit;
+  $("score").textContent=r.score;
+  $("cat").textContent=r.cat[0];
+  $("cat").style.color="var(--"+r.cat[1]+")";
+  $("mark").style.left=(r.score/10)+"%";
+  const ul=$("factors"); ul.replaceChildren();
+  r.factores.forEach(([k,t])=>{const li=document.createElement("li");li.textContent=t;li.style.color=`var(--${k==="ok"?"ok":k==="warn"?"warn":"bad"})`;ul.appendChild(li);});
+  const tb=$("deudas"); tb.replaceChildren();
+  if(!r.ents.length){const tr=document.createElement("tr");td(tr,"Sin deudas informadas");tb.appendChild(tr);}
+  r.ents.forEach(e=>{
+    const tr=document.createElement("tr");
+    td(tr,e.entidad);
+    const c=td(tr,""); const p=document.createElement("span"); p.className="pill s"+e.situacion; p.textContent=e.situacion+" · "+nombreSit(e.situacion); c.appendChild(p);
+    td(tr,Number(e.monto).toLocaleString("es-AR"));
+    td(tr,e.diasAtrasoPago??0);
+    tb.appendChild(tr);
+  });
+  $("cheques").textContent=r.ch.length?(r.ch.length+" cheque(s) rechazado(s) registrado(s)."):"Sin cheques rechazados informados.";
+}
+
+async function consultarCuit(c){
+  const [a,h,ch]=await Promise.all([get("/"+c),get("/Historicas/"+c),get("/ChequesRechazados/"+c).catch(()=>null)]);
+  return a?{a,h,ch}:null;
+}
+
+$("f").addEventListener("submit",async ev=>{
+  ev.preventDefault();
+  const raw=$("id").value.replace(/\D/g,"");
+  const msg=$("msg"), btn=$("go");
+  msg.className="hint"; msg.textContent=""; $("res").classList.add("hidden");
+  let cands;
+  if(raw.length===11){
+    if(!validCuit(raw)){ msg.className="hint err"; msg.textContent="El CUIT/CUIL no es válido (dígito verificador incorrecto)."; return; }
+    cands=[raw];
+  } else if(raw.length>=7 && raw.length<=8){
+    cands=cuilCandidates(raw);
+  } else { msg.className="hint err"; msg.textContent="Ingresá un CUIT/CUIL de 11 dígitos o un DNI de 7 u 8 dígitos."; return; }
+
+  btn.disabled=true; msg.textContent="Consultando al BCRA…";
+  try{
+    const found=(await Promise.all(cands.map(async c=>({c,d:await consultarCuit(c)})))).filter(x=>x.d);
+    if(!found.length){ msg.textContent="No hay datos en la Central de Deudores para esa identificación (no registra deudas informadas en el sistema financiero)."; return; }
+    const f=found[0];
+    render(f.c,f.d.a,f.d.h,f.d.ch);
+    msg.textContent=found.length>1?"Se encontraron varios CUIL posibles para ese DNI; se muestra "+f.c+". Usá el CUIL para mayor precisión.":"";
+  }catch(e){
+    msg.className="hint err"; msg.textContent="Error al consultar: "+e.message;
+  }finally{ btn.disabled=false; }
+});
+</script>
+</body>
+</html>
