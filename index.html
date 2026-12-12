@@ -85,6 +85,8 @@
     <b>no es el score de Veraz/Equifax, Nosis ni de ningún banco</b> y no debe usarse para decidir créditos.
     Si no figurás en la Central, es porque no tenés deudas informadas (no significa mal historial).
     Con un DNI se buscan los CUIL posibles; por eso se recomienda usar CUIT/CUIL.
+    El 1000 es un límite teórico de la escala: ningún perfil lo alcanza, igual que en los sistemas de
+    crédito reales (por ejemplo, FICO llega hasta 850 en EE.UU. pero casi nadie lo toca).
     Esta página cuenta de forma anónima las visitas y los cálculos realizados mediante un servicio externo
     (visitor-badge.laobi.icu), que no guarda identificaciones ni resultados.
   </p>
@@ -128,11 +130,11 @@ async function get(path){
 /* ---------- Score ---------- */
 const PEN={1:0,2:150,3:300,4:450,5:550,6:600};
 function calcular(actual,hist,cheques){
-  const factores=[]; let score=1000; // base: solo resta, así que un perfil impecable llega a 1000
+  const factores=[]; let penal=0; // acumula "malo"; se transforma en score al final
   const ents=(actual?.periodos?.[0]?.entidades)||[];
   const peor=ents.reduce((m,e)=>Math.max(m,e.situacion),1);
   if(ents.length){
-    score-=PEN[peor]*0.55;
+    penal+=PEN[peor]*0.55;
     factores.push(peor===1?["ok","Situación actual normal en todas las entidades"]:["bad","Peor situación actual: "+peor+" ("+nombreSit(peor)+")"]);
   }
   // historial: ponderar meses recientes más
@@ -144,21 +146,26 @@ function calcular(actual,hist,cheques){
       const w_sit=p.entidades.reduce((m,e)=>Math.max(m,e.situacion),1);
       num+=PEN[w_sit]*w; den+=w; if(w_sit>=3) malos++;
     });
-    const pen=(num/den)*0.45; score-=pen;
+    penal+=(num/den)*0.45;
     factores.push(malos?["bad",malos+" de "+per.length+" meses con situación 3 o peor"]:["ok","Sin atrasos graves en los últimos "+per.length+" meses"]);
   }
   const flags=ents.filter(e=>e.refinanciaciones||e.recategorizacionOblig||e.situacionJuridica||e.irrecDisposicionTecnica||e.procesoJud).length;
-  if(flags){ score-=Math.min(160,flags*80); factores.push(["bad",flags+" entidad(es) con refinanciación, proceso judicial o recategorización"]); }
+  if(flags){ penal+=Math.min(160,flags*80); factores.push(["bad",flags+" entidad(es) con refinanciación, proceso judicial o recategorización"]); }
   const atraso=ents.reduce((m,e)=>Math.max(m,e.diasAtrasoPago||0),0);
-  if(atraso>0){ score-=Math.min(80,atraso/3); factores.push(["warn","Atraso de pago de hasta "+atraso+" días"]); }
-  if(ents.length>5){ score-=20; factores.push(["warn","Deuda en "+ents.length+" entidades distintas"]); }
+  if(atraso>0){ penal+=Math.min(80,atraso/3); factores.push(["warn","Atraso de pago de hasta "+atraso+" días"]); }
+  if(ents.length>5){ penal+=20; factores.push(["warn","Deuda en "+ents.length+" entidades distintas"]); }
   const ch=cheques?.causales?.flatMap(c=>c.entidades.flatMap(e=>e.detalle))||[];
   if(ch.length){
     const impagos=ch.filter(d=>!d.fechaPago).length;
-    score-=Math.min(200,ch.length*30+impagos*30);
+    penal+=Math.min(200,ch.length*30+impagos*30);
     factores.push(["bad",ch.length+" cheque(s) rechazado(s)"+(impagos?" ("+impagos+" sin pagar)":"")]);
   }
-  score=Math.max(0,Math.min(1000,Math.round(score)));
+  // Curva asintótica: el 1000 queda como límite teórico, igual que el 850 de FICO
+  // en EE.UU. (existe en la escala pero casi nadie lo alcanza). OFFSET fija el
+  // máximo práctico con penalización cero (~961); TAU regula qué tan rápido cae.
+  const OFFSET=40, TAU=1000;
+  let score=Math.round(1000*Math.exp(-(penal+OFFSET)/TAU));
+  score=Math.max(0,Math.min(1000,score));
   const cat=score>=800?["Excelente","ok"]:score>=650?["Bueno","ok"]:score>=450?["Regular","warn"]:["Riesgoso","bad"];
   return {score,cat,factores,ents,ch};
 }
