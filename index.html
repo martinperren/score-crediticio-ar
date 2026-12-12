@@ -94,6 +94,8 @@
   <p class="small" style="opacity:.6">
     <img id="badgeVisitas" alt="visitas" style="height:20px;vertical-align:middle" referrerpolicy="no-referrer">
     <img id="badgeCalculos" alt="cálculos" style="height:20px;vertical-align:middle;margin-left:6px" referrerpolicy="no-referrer" class="hidden">
+    <button id="btnSoyYo" type="button" style="margin-left:10px;padding:2px 8px;font-size:.75rem;font-weight:400;background:transparent;border:1px solid var(--line);border-radius:6px;color:var(--muted);cursor:pointer">Soy yo, no contar mis visitas</button>
+    <span id="soyYoMsg" class="hidden">Este navegador no suma al contador.</span>
   </p>
 </main>
 
@@ -206,12 +208,26 @@ async function consultarCuit(c){
    Cada vez que se pide esta URL, el servicio suma 1 y devuelve una imagen con
    el total acumulado. Por eso el badge de "visitas" se pide una sola vez al
    cargar la página, y el de "cálculos" recién cuando una consulta termina bien:
-   así cada contador refleja exactamente lo que dice, sin inflarse solo. */
+   así cada contador refleja exactamente lo que dice, sin inflarse solo.
+   El sufijo ".v2" reinicia el contador en cero (el anterior quedó inflado por
+   las pruebas). Si este navegador está marcado como "soy yo" (localStorage),
+   no se suma nada: sirve para distinguir visitas propias de ajenas. */
 const BADGE="https://visitor-badge.laobi.icu/badge?page_id=";
-$("badgeVisitas").src=BADGE+"martinperren.score-crediticio-ar.visitas";
+let soyYo=false;
+try{ soyYo=localStorage.getItem("scoreAr_soyYo")==="1"; }catch(e){}
+function actualizarBotonSoyYo(){
+  if(soyYo){ $("btnSoyYo").classList.add("hidden"); $("soyYoMsg").classList.remove("hidden"); }
+}
+$("btnSoyYo").addEventListener("click",()=>{
+  try{ localStorage.setItem("scoreAr_soyYo","1"); }catch(e){}
+  soyYo=true; actualizarBotonSoyYo();
+});
+actualizarBotonSoyYo();
+if(!soyYo){ $("badgeVisitas").src=BADGE+"martinperren.score-crediticio-ar.visitas.v2"; }
 function marcarCalculo(){
+  if(soyYo) return;
   $("badgeCalculos").classList.remove("hidden");
-  $("badgeCalculos").src=BADGE+"martinperren.score-crediticio-ar.calculos&t="+Date.now();
+  $("badgeCalculos").src=BADGE+"martinperren.score-crediticio-ar.calculos.v2&t="+Date.now();
 }
 
 $("f").addEventListener("submit",async ev=>{
