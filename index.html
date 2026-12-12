@@ -85,6 +85,13 @@
     <b>no es el score de Veraz/Equifax, Nosis ni de ningún banco</b> y no debe usarse para decidir créditos.
     Si no figurás en la Central, es porque no tenés deudas informadas (no significa mal historial).
     Con un DNI se buscan los CUIL posibles; por eso se recomienda usar CUIT/CUIL.
+    Esta página cuenta de forma anónima las visitas y los cálculos realizados mediante un servicio externo
+    (visitor-badge.laobi.icu), que no guarda identificaciones ni resultados.
+  </p>
+
+  <p class="small" style="opacity:.6">
+    <img id="badgeVisitas" alt="visitas" style="height:20px;vertical-align:middle" referrerpolicy="no-referrer">
+    <img id="badgeCalculos" alt="cálculos" style="height:20px;vertical-align:middle;margin-left:6px" referrerpolicy="no-referrer" class="hidden">
   </p>
 </main>
 
@@ -121,7 +128,7 @@ async function get(path){
 /* ---------- Score ---------- */
 const PEN={1:0,2:150,3:300,4:450,5:550,6:600};
 function calcular(actual,hist,cheques){
-  const factores=[]; let score=900;
+  const factores=[]; let score=1000; // base: solo resta, así que un perfil impecable llega a 1000
   const ents=(actual?.periodos?.[0]?.entidades)||[];
   const peor=ents.reduce((m,e)=>Math.max(m,e.situacion),1);
   if(ents.length){
@@ -161,6 +168,7 @@ function nombreSit(n){return {1:"Normal",2:"Seguimiento especial",3:"Con problem
 function td(tr,txt){const c=document.createElement("td");c.textContent=txt;tr.appendChild(c);return c;}
 function render(cuit,actual,hist,cheques){
   const r=calcular(actual,hist,cheques);
+  marcarCalculo();
   $("res").classList.remove("hidden");
   $("nombre").textContent=(actual?.denominacion||"")+" · "+cuit;
   $("score").textContent=r.score;
@@ -185,6 +193,18 @@ function render(cuit,actual,hist,cheques){
 async function consultarCuit(c){
   const [a,h,ch]=await Promise.all([get("/"+c),get("/Historicas/"+c),get("/ChequesRechazados/"+c).catch(()=>null)]);
   return a?{a,h,ch}:null;
+}
+
+/* ---------- Monitoreo de uso (anónimo, vía visitor-badge.laobi.icu) ----------
+   Cada vez que se pide esta URL, el servicio suma 1 y devuelve una imagen con
+   el total acumulado. Por eso el badge de "visitas" se pide una sola vez al
+   cargar la página, y el de "cálculos" recién cuando una consulta termina bien:
+   así cada contador refleja exactamente lo que dice, sin inflarse solo. */
+const BADGE="https://visitor-badge.laobi.icu/badge?page_id=";
+$("badgeVisitas").src=BADGE+"martinperren.score-crediticio-ar.visitas";
+function marcarCalculo(){
+  $("badgeCalculos").classList.remove("hidden");
+  $("badgeCalculos").src=BADGE+"martinperren.score-crediticio-ar.calculos&t="+Date.now();
 }
 
 $("f").addEventListener("submit",async ev=>{
